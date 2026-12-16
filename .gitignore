@@ -1,2 +1,13 @@
-.env
+# Ambiente virtual e cache Python
 .venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Arquivos temporários, ambiente local e saídas de teste
+.env
+tmp/
+*.json
