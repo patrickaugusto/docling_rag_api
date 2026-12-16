@@ -1,0 +1,12 @@
+# Framework web e servidor ASGI para a API
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+
+# Validação de dados e variáveis de ambiente
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+python-dotenv>=1.0.1
+
+# Conversão de PDF para Markdown estruturado
+docling>=2.0.0
