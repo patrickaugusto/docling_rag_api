@@ -79,6 +79,73 @@ class MarkdownConversionResponse(BaseModel):
         description="Metadados do documento e estatísticas básicas do texto extraído.",
     )
 
+class MarkdownSanitizeRequest(BaseModel):
+    """Entrada para sanitizar Markdown completo e/ou páginas já extraídas."""
+
+    markdown_content: str = Field(
+        default="",
+        description="Markdown completo opcional para sanitização direta.",
+    )
+    pages: list[DocumentPage] = Field(
+        default_factory=list,
+        description="Lista de páginas convertidas para sanitização mantendo page_number.",
+    )
+    remove_images: bool = Field(
+        default=True,
+        description="Remove marcadores <!-- image -->.",
+    )
+    remove_summary: bool = Field(
+        default=True,
+        description="Remove a seção ## SUMÁRIO até o próximo cabeçalho ##.",
+    )
+    remove_signature_lines: bool = Field(
+        default=True,
+        description="Remove linhas de assinatura com underscores (ex.: _____ ou \\_\\_\\_).",
+    )
+    remove_signature_captions: bool = Field(
+        default=True,
+        description="Remove legendas comuns logo abaixo de linhas de assinatura.",
+    )
+    normalize_tables: bool = Field(
+        default=True,
+        description="Compacta ou formata tabelas Markdown.",
+    )
+    tables_as_records: bool = Field(
+        default=False,
+        description="Se True, converte cada linha da tabela em registro 'Coluna: Valor'.",
+    )
+    max_consecutive_newlines: int = Field(
+        default=2,
+        ge=1,
+        le=5,
+        description="Limite máximo de quebras de linha consecutivas (2 = até 1 linha em branco).",
+    )
+
+class MarkdownSanitizeResponse(BaseModel):
+    """Resposta da etapa de sanitização do Markdown."""
+
+    status: ConversionStatus = Field(
+        default=ConversionStatus.SUCCESS,
+        description="Resultado da operação de sanitização.",
+    )
+    markdown_content: str = Field(
+        ...,
+        description="Markdown completo sanitizado.",
+    )
+    pages: list[DocumentPage] = Field(
+        default_factory=list,
+        description="Páginas sanitizadas com page_number e contagens recalculadas.",
+    )
+    char_count: int = Field(
+        ...,
+        ge=0,
+        description="Total de caracteres do Markdown sanitizado.",
+    )
+    word_count: int = Field(
+        ...,
+        ge=0,
+        description="Total aproximado de palavras do Markdown sanitizado.",
+    )
 
 class ErrorResponse(BaseModel):
     """Contrato padrão de erro da API."""

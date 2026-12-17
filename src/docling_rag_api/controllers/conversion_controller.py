@@ -1,67 +1,103 @@
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile, status
 
 from docling_rag_api.config.settings import Settings, get_settings
-from docling_rag_api.models.document import MarkdownConversionResponse
-from docling_rag_api.services.pdf_converter import PdfConverterService
-
-
-class InvalidUploadError(Exception):
-    """Erro lançado quando o arquivo enviado não atende às regras de upload."""
+from docling_rag_api.models.document import (
+    MarkdownConversionResponse,
+    MarkdownSanitizeRequest,
+    MarkdownSanitizeResponse,
+)
+from docling_rag_api.services.markdown_cleaner import CleanerConfig, MarkdownCleaner
+from docling_rag_api.services.pdf_converter import PdfConversionError, PdfConverterService
 
 
 class ConversionController:
-    """Coordena o fluxo de conversão de PDF para Markdown."""
+    """Coordena validação de upload, conversão via Docling e sanitização de Markdown."""
 
     def __init__(
         self,
-        converter_service: PdfConverterService | None = None,
         settings: Settings | None = None,
+        converter_service: PdfConverterService | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         self._converter_service = converter_service or PdfConverterService(
             settings=self._settings
         )
 
-    async def process_pdf_upload(self, file: UploadFile) -> MarkdownConversionResponse:
-        """Valida o upload, converte o PDF em Markdown e remove o arquivo temporário."""
-        original_filename = file.filename or "documento.pdf"
-        extension = Path(original_filename).suffix.lower()
-
-        if extension not in self._settings.allowed_extensions:
-            allowed = ", ".join(self._settings.allowed_extensions)
-            raise InvalidUploadError(
-                f"Formato não suportado ('{extension or 'sem extensão'}'). "
-                f"Formatos permitidos: {allowed}."
+    async def convert_pdf(self, file: UploadFile) -> MarkdownConversionResponse:
+        if not file.filename or not file.filename.lower().endswith(".pdf"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Apenas arquivos com extensão .pdf são aceitos.",
             )
 
-        self._settings.temp_dir.mkdir(parents=True, exist_ok=True)
-        temp_file_path = self._settings.temp_dir / f"{uuid4()}_{Path(original_filename).name}"
+        content = await file.read()
+        file_size = len(content)
+        max_bytes = self._settings.max_upload_size_mb * 1024 * 1024
 
-        total_bytes = 0
-        max_bytes = self._settings.max_upload_size_bytes
+        if file_size == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="O arquivo PDF enviado está vazio.",
+            )
+
+        if file_size > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"O arquivo excede o limite máximo de {self._settings.max_upload_size_mb} MB.",
+            )
+
+        temp_dir = Path(self._settings.temp_dir)
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        temp_file_path = temp_dir / f"{uuid4().hex}_{Path(file.filename).name}"
 
         try:
-            with temp_file_path.open("wb") as buffer:
-                while chunk := await file.read(1024 * 1024):
-                    total_bytes += len(chunk)
-                    if total_bytes > max_bytes:
-                        raise InvalidUploadError(
-                            f"Arquivo excede o limite máximo de "
-                            f"{self._settings.max_upload_size_mb} MB."
-                        )
-                    buffer.write(chunk)
-
-            if total_bytes == 0:
-                raise InvalidUploadError("O arquivo PDF enviado está vazio.")
-
+            temp_file_path.write_bytes(content)
             return self._converter_service.convert_pdf_to_markdown(
                 file_path=temp_file_path,
-                original_filename=original_filename,
-                file_size_bytes=total_bytes,
+                original_filename=file.filename,
+                file_size_bytes=file_size,
             )
+        except PdfConversionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=str(exc),
+            ) from exc
         finally:
             if temp_file_path.exists():
                 temp_file_path.unlink(missing_ok=True)
+            await file.close()
+
+    def sanitize_markdown(self, payload: MarkdownSanitizeRequest) -> MarkdownSanitizeResponse:
+        if not payload.markdown_content.strip() and not payload.pages:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Informe 'markdown_content' ou 'pages' para sanitização.",
+            )
+
+        cleaner = MarkdownCleaner(
+            config=CleanerConfig(
+                remove_images=payload.remove_images,
+                remove_summary=payload.remove_summary,
+                remove_signature_lines=payload.remove_signature_lines,
+                remove_signature_captions=payload.remove_signature_captions,
+                normalize_tables=payload.normalize_tables,
+                tables_as_records=payload.tables_as_records,
+                max_consecutive_newlines=payload.max_consecutive_newlines,
+            )
+        )
+
+        if payload.pages:
+            cleaned_pages, full_markdown = cleaner.clean_pages(payload.pages)
+        else:
+            cleaned_pages = []
+            full_markdown = cleaner.clean(payload.markdown_content)
+
+        return MarkdownSanitizeResponse(
+            markdown_content=full_markdown,
+            pages=cleaned_pages,
+            char_count=len(full_markdown),
+            word_count=len(full_markdown.split()),
+        )
