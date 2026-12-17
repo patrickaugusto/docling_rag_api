@@ -30,3 +30,43 @@ docling-rag-api/
 │       └── main.py                     # Ponto de entrada da aplicação
 ├── requirements.txt
 └── .gitignore
+
+
+## Como Executar Localmente
+
+### 1. Clonar o repositório e criar o ambiente virtual
+
+```bash
+git clone https://github.com/SEU_USUARIO/docling-rag-api.git
+cd docling-rag-api
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Baixar os modelos do Docling (opcional, recomendado)
+
+Para evitar downloads durante a primeira requisição HTTP, baixe os modelos no cache local antecipadamente:
+
+```bash
+HF_HUB_DISABLE_XET=1 docling-tools models download
+```
+
+*(A variável `HF_HUB_DISABLE_XET=1` desativa o transporte Xet do Hugging Face Hub e força o download HTTP padrão caso haja instabilidade de rede.)*
+
+### 3. Iniciar o servidor
+
+```bash
+HF_HUB_DISABLE_XET=1 PYTHONPATH=src uvicorn docling_rag_api.main:app
+```
+
+*(Durante testes de conversão, rodar sem `--reload` evita reinicializações automáticas do `WatchFiles`.)*
+
+Acesse a documentação interativa (Swagger UI) em: `http://127.0.0.1:8000/docs`
+
+## Endpoints Principais
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/health` | Verifica se a API está em execução |
+| `POST` | `/api/v1/documents/convert-to-markdown` | Recebe um `.pdf` (`multipart/form-data`, campo `file`) e retorna o Markdown + metadados 
