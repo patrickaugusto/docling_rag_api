@@ -114,6 +114,10 @@ class MarkdownSanitizeRequest(BaseModel):
         default=False,
         description="Se True, converte cada linha da tabela em registro 'Coluna: Valor'.",
     )
+    normalize_headings: bool = Field(
+        default=True, 
+        description="Normaliza níveis de cabeçalhos Markdown (##, ###, etc.) para consistência.",
+    )
     max_consecutive_newlines: int = Field(
         default=2,
         ge=1,

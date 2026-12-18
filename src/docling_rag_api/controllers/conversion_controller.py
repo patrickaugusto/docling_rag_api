@@ -85,6 +85,7 @@ class ConversionController:
                 remove_signature_captions=payload.remove_signature_captions,
                 normalize_tables=payload.normalize_tables,
                 tables_as_records=payload.tables_as_records,
+                normalize_headings=payload.normalize_headings,
                 max_consecutive_newlines=payload.max_consecutive_newlines,
             )
         )

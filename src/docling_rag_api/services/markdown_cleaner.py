@@ -14,6 +14,7 @@ class CleanerConfig:
     remove_signature_captions: bool = True
     normalize_tables: bool = True
     tables_as_records: bool = False
+    normalize_headings: bool = True
     max_consecutive_newlines: int = 2
 
 
@@ -34,6 +35,8 @@ class MarkdownCleaner:
         flags=re.IGNORECASE | re.MULTILINE,
     )
     _TABLE_SEPARATOR_CELL_PATTERN = re.compile(r"^:?-{2,}:?$")
+    _HEADING_PATTERN = re.compile(r"^(#{2,6})[ \t]+(.+?)\s*$")
+    _NUMBERED_SECTION_PATTERN = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+")
 
     def __init__(self, config: CleanerConfig | None = None) -> None:
         self._config = config or CleanerConfig()
@@ -103,6 +106,61 @@ class MarkdownCleaner:
 
         flush_table()
         return "\n".join(output)
+    
+    def _heading_level_from_numbering(self, title: str) -> int | None:
+        """Infere nível Markdown a partir de numeração (ex.: '7.' -> 2, '7.1.' -> 3, '7.2.1.' -> 4)."""
+        match = self._NUMBERED_SECTION_PATTERN.match(title.strip())
+        if not match:
+            return None
+        depth = len(match.group(1).split("."))
+        return min(depth + 1, 6)
+
+    def _normalize_headings(self, text: str) -> str:
+        """Ajusta subtítulos consecutivos (## -> ###) e hierarquia numérica de seções."""
+        lines = text.split("\n")
+        output: list[str] = []
+        last_heading_level: int | None = None
+        saw_only_blank_since_heading = False
+        blank_count_since_heading = 0
+
+        for line in lines:
+            stripped = line.strip()
+            heading_match = self._HEADING_PATTERN.match(stripped)
+
+            if heading_match:
+                hashes, title = heading_match.groups()
+                current_level = len(hashes)
+                numbered_level = self._heading_level_from_numbering(title)
+
+                if numbered_level is not None:
+                    target_level = numbered_level
+                elif (
+                    current_level == 2
+                    and last_heading_level is not None
+                    and saw_only_blank_since_heading
+                    and blank_count_since_heading <= 2
+                ):
+                    # Regra pedida: após um título ##, o próximo ## vira ###
+                    target_level = min(last_heading_level + 1, 6)
+                else:
+                    target_level = current_level
+
+                output.append(f"{'#' * target_level} {title}")
+                last_heading_level = target_level
+                saw_only_blank_since_heading = True
+                blank_count_since_heading = 0
+                continue
+
+            if stripped == "":
+                if saw_only_blank_since_heading:
+                    blank_count_since_heading += 1
+            else:
+                saw_only_blank_since_heading = False
+                blank_count_since_heading = 0
+
+            output.append(line)
+
+        return "\n".join(output)
 
     def clean(self, markdown: str) -> str:
         """Aplica a sanitização no Markdown preservando marcações estruturais."""
@@ -127,6 +185,8 @@ class MarkdownCleaner:
         if self._config.normalize_tables:
             text = self._apply_table_normalization(text)
 
+        if self._config.normalize_headings: text = self._normalize_headings(text)
+        
         text = "\n".join(line.rstrip() for line in text.split("\n"))
 
         limit = max(1, self._config.max_consecutive_newlines)
