@@ -4,11 +4,13 @@ from uuid import uuid4
 from fastapi import HTTPException, UploadFile, status
 
 from docling_rag_api.config.settings import Settings, get_settings
+from docling_rag_api.models.chunking import ChunkMarkdownRequest, ChunkMarkdownResponse
 from docling_rag_api.models.document import (
     MarkdownConversionResponse,
     MarkdownSanitizeRequest,
     MarkdownSanitizeResponse,
 )
+from docling_rag_api.services.chunker import ChunkConfig, MarkdownChunker
 from docling_rag_api.services.markdown_cleaner import CleanerConfig, MarkdownCleaner
 from docling_rag_api.services.pdf_converter import PdfConversionError, PdfConverterService
 
@@ -101,4 +103,34 @@ class ConversionController:
             pages=cleaned_pages,
             char_count=len(full_markdown),
             word_count=len(full_markdown.split()),
+        )
+
+    def chunk_markdown(self, payload: ChunkMarkdownRequest) -> ChunkMarkdownResponse:
+        if not payload.markdown_content.strip() and not any(
+            page.markdown_content.strip() for page in payload.pages
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Informe 'markdown_content' ou 'pages' com conteúdo para chunking.",
+            )
+
+        document_name = payload.document_name.strip() or "documento"
+        chunker = MarkdownChunker(
+            config=ChunkConfig(
+                document_name=document_name,
+                max_chars=payload.max_chars,
+                overlap_chars=payload.overlap_chars,
+                strict_page_split=payload.strict_page_split,
+                include_section_header=payload.include_section_header,
+            )
+        )
+        chunks = chunker.chunk(
+            pages=payload.pages,
+            markdown_content=payload.markdown_content,
+        )
+
+        return ChunkMarkdownResponse(
+            document_name=document_name,
+            total_chunks=len(chunks),
+            chunks=chunks,
         )

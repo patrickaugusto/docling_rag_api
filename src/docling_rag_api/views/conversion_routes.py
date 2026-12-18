@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, File, UploadFile, status
 
 from docling_rag_api.controllers.conversion_controller import ConversionController
+from docling_rag_api.models.chunking import ChunkMarkdownRequest, ChunkMarkdownResponse
 from docling_rag_api.models.document import (
     ErrorResponse,
     MarkdownConversionResponse,
@@ -47,3 +48,19 @@ def sanitize_markdown(
     controller: ConversionController = Depends(get_conversion_controller),
 ) -> MarkdownSanitizeResponse:
     return controller.sanitize_markdown(payload)
+
+
+@router.post(
+    "/chunk-markdown",
+    response_model=ChunkMarkdownResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
+    },
+    summary="Segmenta Markdown sanitizado em chunks híbridos por seção e página",
+)
+def chunk_markdown(
+    payload: ChunkMarkdownRequest,
+    controller: ConversionController = Depends(get_conversion_controller),
+) -> ChunkMarkdownResponse:
+    return controller.chunk_markdown(payload)
